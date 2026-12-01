@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run pytest -q > .claude/.last-pytest.log 2>&1; code=$?; tail -20 .claude/.last-pytest.log; [ \"$code\" -ne 0 ] && exit 2 || exit 0"
+          }
+        ]
+      }
+    ]
+  }
+}
