@@ -1,6 +1,6 @@
 # Qwello Final Round — Preparation Notes
 
-Sumber lengkap (status, strategi, briefing latihan): `/tank/home/pranamulia/research/ai-job-search/documents/applications/qwello_backend_developer/` — `interview_prep_final_round.md`, `prep_repos_2026-11-29.md`, `solutions/rehearsal/README.md`, `qwello_research_2026-12-02.md` (riset bisnis/stack/domain/culture Qwello — fan-out agent) + `quiz_business_2026-12-02.md` & `quiz_techstack_2026-12-02.md` (self-test dgn kunci), `system_design_2026-12-02.md` (arsitektur sistem end-to-end + diagram mermaid).
+Sumber lengkap (status, strategi, briefing latihan): `/tank/home/pranamulia/research/ai-job-search/documents/applications/qwello_backend_developer/` — `interview_prep_final_round.md`, `prep_repos_2026-11-29.md`, `solutions/rehearsal/README.md`, `qwello_research_2026-12-02.md` (riset bisnis/stack/domain/culture Qwello — fan-out agent) + `quiz_business_2026-12-02.md` & `quiz_techstack_2026-12-02.md` (self-test dgn kunci), `system_design_2026-12-02.md` (arsitektur sistem end-to-end + diagram mermaid), `strong_python_signals_2026-12-02.md` (cara menunjukkan bar "Strong Python programming skills" — 6 sinyal + cuplikan kode per sinyal).
 
 **Format final round (dikonfirmasi Marianna, 2026-11-30):** onsite Munich, ~3 jam coding + 30 menit presentasi; proyek praktis terinspirasi masalah nyata Qwello (bukan algoritma); Claude Code eksplisit diizinkan.
 
