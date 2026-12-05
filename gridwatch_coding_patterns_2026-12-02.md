@@ -1,14 +1,10 @@
 # GridWatch — coding patterns & concepts (reference study, 2026-12-02)
 
 Source: https://github.com/thechampsant/gridwatch — an EV-charger monitoring take-home submission
-(vendor CSMS → ingest → store → live status, daily settlement). Code cloned at `/tmp/gridwatch`;
-`file:line` refs are working-tree, not git-anchored.
-
+(vendor CSMS → ingest → store → live status, daily settlement).
 Stack of the original: TypeScript/Fastify + Postgres (TimescaleDB, PostGIS, H3) — **not** our
-Python/SQLite stack, so take the architecture, not the code. Portability flags below.
-
-**Portability legend:** ✅ maps directly to Python 3.12 + sqlite3; ⚠️ needs adaptation; ❌ Postgres-only
-(equivalent discipline noted).
+Python/SQLite stack, so take the architecture, not the code. Portability flags: ✅ maps directly
+to Python 3.12 + sqlite3; ⚠️ needs adaptation; ❌ Postgres-only.
 
 ---
 
@@ -234,6 +230,7 @@ transaction-shaped batch — measure at the actual write, not the loop start.
 - Query shape: KNN first (`ORDER BY location <-> point LIMIT 500`, index-backed) then business
   filtering in the app — index-ordered candidate set + application-level filter, keeping the
   "why is this site missing" evidence.
+- SQLite equivalent: no GiST/operator — load sites + haversine in Python (fine at exam scale).
 
 ### 19. `as_of` read-time travel + injectable clock ✅
 `server.ts:101`, `clock.ts:15`:
@@ -272,8 +269,6 @@ failure / zero rows.
 ### 24. Bounded-polling temporal assertions ✅
 `push.test.ts:53`: hand-rolled SSE client + `until(pred, 3000ms)` polling instead of sleeps —
 deterministic and fast under CI jitter.
-
----
 
 ## Priority for the qwello final (Python 3.12 + FastAPI + raw sqlite3)
 

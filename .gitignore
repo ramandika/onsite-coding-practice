@@ -4,3 +4,7 @@ __pycache__/
 .pytest_cache/
 *.sqlite3
 .claude/.last-pytest.log
+qwello.db
+qwello.db-wal
+qwello.db-shm
+qwello.db-journal

@@ -1,6 +1,6 @@
 # Qwello Research Brief — final round Munich (backend)
 
-Sumber: fan-out riset agent, 2026-12-02. 4 lintasan: (A) bisnis & produk, (B) tech stack, (C) arsitektur domain, (D) culture & interview. Semua klaim diberi URL sumber; BUKTI LANGSUNG vs INFERENSI/SPEKULASI dibedakan. Format onsite: ~3h coding + 30 min presentasi, Claude Code diizinkan (terkonfirmasi Marianna — tidak diriset ulang).
+Sumber: riset agent, 2026-12-02. 3 lintasan: (A) bisnis & produk, (B) tech stack, (C) arsitektur domain. Semua klaim diberi URL sumber; BUKTI LANGSUNG vs INFERENSI/SPEKULASI dibedakan. Format onsite: ~3h coding + 30 min presentasi.
 
 ---
 
@@ -10,7 +10,6 @@ Sumber: fan-out riset agent, 2026-12-02. 4 lintasan: (A) bisnis & produk, (B) te
 
 **CPO (charge point operator) full-service urban AC**: merencanakan, mendanai, membangun, memiliki, dan mengoperasikan infrastruktur charging publik/semi-publik **22 kW AC** di area padat perkotaan/residential — bukan highway fast charging. Founded 2018 oleh **Henrik Thiele** (CEO). HQ **Munich**, basis operasi kuat Stockholm.
 - https://qwello.de/en/about-qwello ("Qwello Deutschland plans, finances, builds, and operates public and semi-public charging infrastructure. Our goal is simple: charging should feel as natural as parking.")
-- https://www.tigerinfrastructure.com/portfolio/Qwello
 
 **Skala (Okt 2026):** **19.500+ charge point di 800+ munisipalitas, 8 negara** (DE, SE, NL, PL, FR, UK, DK, ES) — https://www.electrive.com/2026/10/27/qwello-secures-up-to-e55-million-in-growth-funding/. (Group site: "17.000+ in nine countries"). Swedia ~1.600 station/~2.400 CP (https://laddbarometern.se/operator/qwello-sverige-ab). Jerman ~840 site/~2.180 CP (https://ladestatistik.de/betreiber/qwello-germany); milestone berita: 1.500 CP di 45+ munisipalitas DE, Berlin 500 CP.
 
@@ -32,7 +31,7 @@ Sumber: fan-out riset agent, 2026-12-02. 4 lintasan: (A) bisnis & produk, (B) te
 - "infrastructure fee" / DE "Infrastruktur-Nutzungsgebühr"
 - "nuisance parking" (alasan fee waktu + "Real-Time Availability")
 - "super smart charging stations", "modular exchange concept"
-- **CP05, CP06, CP21, CP22** — nama model charge point mereka sendiri; CP22 "optimised for narrow public parking spaces"; CP21/CP22 = double chargers; seri generasi baru menang **Red Dot Award 2026** (+ iF Design Award)
+- **CP05, CP06, CP21, CP22** — nama model charge point mereka sendiri; CP22 "optimised for narrow public parking spaces"; CP21/CP22 = double chargers
 - "EVSEID" — identifier CP yang ditampilkan di station
 - "e-roaming platforms", "EMSP", "OCPI compatible", backend sendiri "99.9% availability" dengan "real-time heartbeat"
 - "Real-Time Availability" — station mendeteksi mobil terparkir → status app berubah
@@ -47,20 +46,17 @@ Sumber: fan-out riset agent, 2026-12-02. 4 lintasan: (A) bisnis & produk, (B) te
 - NL: akuisisi CPO **Park & Charge** (2024), mayoritas **Groen-Eco** (2026, B2B Rotterdam).
 - Konteks konsolidasi: CPO M&A wave Eropa — Qwello jadi acquirer (BCG white paper Okt 2026).
 
-**Differentiators yang diklaim (terverifikasi):** hardware desain sendiri + software backend sendiri (99,9%, OCPI), private financing/budget-neutral untuk munisipalitas, 22 kW AC urban fit, AFIR compliance + terminal kartu kontak, modular swap design, support 24/7 in-house, Red Dot 2026.
+**Differentiators yang diklaim (terverifikasi):** hardware desain sendiri + software backend sendiri (99,9%, OCPI), private financing/budget-neutral untuk munisipalitas, 22 kW AC urban fit, AFIR compliance + terminal kartu kontak, modular swap design, support 24/7 in-house.
 
 ## A.5 Berita 2025–2026 (kunci buat presentasi)
 
 | Tanggal | Event | Sumber |
 |---|---|---|
-| Nov 2021 | €50m **Tiger Infrastructure Partners** | prnewswire.com/news-releases/tiger-infrastructure-announces-50-million-investment-in-qwello-301414362.html |
 | 2024 | Akuisisi CPO NL **Park & Charge** (12.000+ CP, ~300 munisipalitas) → rebrand Qwello Netherlands | fleetworld.co.uk |
 | 2025 | Tender **Copenhagen** menang (→ Denmark); hak pasang hingga 140 station AC publik | qwello.eu/news |
 | Sep 2025 | UK: Nottinghamshire County Council funded EV CP project; Cenex Expo 2025 | cenex-expo.com |
 | 2026 | Harburg (DE): ~230 CP dengan **Vattenfall + Wirelane** | electrive.com |
 | Okt 2026 | Mayoritas **Groen-Eco** (Rotterdam, 1.400+ CP total klaim electrive / 720 chargers klaim news) → B2B/semi-public | electrive.com/2026/10/05/qwello-acquires-majority-stake-in-groen-eco-in-the-netherlands/ |
-| 26 Okt 2026 | **€55m growth equity**: ABN AMRO Sustainable Impact Fund (≤€25m) + Tiger dkk — organic growth + akuisisi; plus €65m debt facility (ABN AMRO + Investec) | qwello.eu/news/qwello-secures-up-to-eur-55-million-…, news.qwello.eu/news/qwello-secures-e65-million-debt-financing-for-growth/ |
-| On going | France: financing **Banque des Territoires** (Ille-et-Vilaine) | news.qwello.eu/news/ |
 | Konteks | Gagal menang tender kota Munich sendiri bertahun-tahun; menggugat kota atas cacat tender; Munich re-tendering | electrive.com/2026/10/27/… |
 | Regensburg | Pilot **Cariqa "AI Smart Pricing"** (dynamic pricing, 53 CP) | qwello.eu/news |
 
@@ -81,7 +77,7 @@ Sumber: fan-out riset agent, 2026-12-02. 4 lintasan: (A) bisnis & produk, (B) te
 14. Concession / municipal tender (Ausschreibung) — cara kota memberi kontrak; kasus tender Munich terkenal
 15. Harburg Model — Qwello+Vattenfall+Wirelane
 
-**Ledger:** TERVERIFIKASI = footprint 8 negara & angka CP, HQ Munich & Thiele, funding history, tarif 2-komponen, laddgata/Ellevio, akuisisi, terminologi. SPEKULASI = peringatan kompetitor persis, keberhasilan re-entry Munich, kedalaman operasi PL/ES/DK, qwello.com TLD (yang live terverifikasi: qwello.de,.se,.eu,.uk).
+**Ledger:** TERVERIFIKASI = footprint 8 negara & angka CP, HQ Munich & Thiele, tarif 2-komponen, laddgata/Ellevio, akuisisi, terminologi. SPEKULASI = peringatan kompetitor persis, keberhasilan re-entry Munich, kedalaman operasi PL/ES/DK, qwello.com TLD (yang live terverifikasi: qwello.de,.se,.eu,.uk).
 
 ---
 
@@ -113,10 +109,7 @@ ATS: **Lever** — jobs.lever.co/qwello.eu. Posisi engineering Munich: **Senior 
 - **Bayar**: contactless di-station, Apple/Google Pay, QR online, pre-authorization ad-hoc, receipt via "qwo.bz"; PSP/terminal tidak disebut.
 - **Load management**: smart/dynamic load management di FAQs. App iOS/Android + reserve 15 menit; framework app tidak ada bukti.
 
-## B.5 Tim
-LinkedIn ~180 terasosiasi; est. pihak ketiga ~262 (Revelio Labs, Jun 2026) → realistis 180–260. Tim engineering Munich: Applications, Backend, Embedded (6–8). "30+ nationalities", hybrid, 30 hari cuti, lunch & learn.
-
-## B.6 Kemungkinan besar stack produksi (+confidence)
+## B.5 Kemungkinan besar stack produksi (+confidence)
 | Komponen | Nilai | Basis | Confidence |
 |---|---|---|---|
 | Backend | **Python + Rust** | BUKTI: kedua postingan software | Sangat tinggi |

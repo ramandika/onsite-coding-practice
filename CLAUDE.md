@@ -17,7 +17,6 @@ Mesin lokal ini tidak punya uv/pytest — semua test jalan di Docker (colima dae
   - HTTP vendor-event sim (gridwatch-style, skrip di `scripts/`): jalan dalam `qwello-exam-test`
   - OCPP charge-point sim: `docker build -t qwello-ocpp-sim --target ocpp-sim .` (ocpp==2.2.0 + websockets==17.4, pypi pkg mobilityhouse/ocpp)
 - Kode app SELALU dari mount (`-v "$PWD":/app`) — edit kode tidak butuh rebuild; image hanya pin Python+deps.
-- Kode app SELALU dari mount (`-v "$PWD":/app`) — edit kode tidak butuh rebuild; image hanya pin Python+deps.
 - Infra juga di-container (sudah di-pull, tidak di-install lokal):
   - Postgres 17: `docker run --rm --name qwello-pg -p 5432:5432 -e POSTGRES_PASSWORD=qwello postgres:17-alpine`
   - Redis 7: `docker run --rm --name qwello-redis -p 6379:6379 redis:7-alpine`

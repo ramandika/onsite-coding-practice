@@ -13,7 +13,6 @@ Sumber lengkap (status, strategi, briefing latihan): `/tank/home/pranamulia/rese
 | Blueprint soal | [thechampsant/gridwatch](https://github.com/thechampsant/gridwatch) | Take-home nyata EV-charging monitoring; tiru bentuk brief-nya, bukan kodenya — event vendor → normalisasi → simpan → status live + settlement harian; tahan duplikat/reorder/meter reset/429-500 |
 | Event stream | [mobilityhouse/ocpp](https://github.com/mobilityhouse/ocpp) (1.053★, push 2026-11-28) | Paket PyPI `ocpp`; subclass `ChargePoint` dari `examples/v16` (contohnya hanya sampai BootNotification — skrip StartTransaction → MeterValues → StopTransaction tulis sendiri) |
 | Simulator demo | [SAP/e-mobility-charging-stations-simulator](https://github.com/SAP/e-mobility-charging-stations-simulator) (push 2026-11-29) | Alternatif lebih ringan: [solidstudiosh/ocpp-virtual-charge-point](https://github.com/solidstudiosh/ocpp-virtual-charge-point) |
-| Kalibrasi format | [deutschebank/coding-exercises](https://github.com/deutschebank/coding-exercises) | Build → present-and-discuss; bukan EV, bukan Python (opsional) |
 
 ### Read-only (2 jam)
 
@@ -24,14 +23,8 @@ Sumber lengkap (status, strategi, briefing latihan): `/tank/home/pranamulia/rese
 ### Hedge rate limiter — Rehearsal B (90 menit)
 
 - `throttled-py` (ZhuoZhuoCrayon, 655★) — tiru model hasilnya `RateLimitResult(limited, state=…)` → header 429 + RateLimit-*/Retry-After gampang
-- `PyrateLimiter` (vutran1710, v4) — beberapa rate per key sekaligus + sliding-window log (sekaligus LC 933/362)
+- `PyrateLimiter` (vutran1710, v4) — beberapa rate per key sekaligus + sliding-window log
 - [matthews-wong/api-rate-limiter](https://github.com/matthews-wong/api-rate-limiter) — tiru test-nya: FakeClock injectable, tanpa `time.sleep` untuk maju waktu (kecuali 1 test: sleep 0.01 di helper race, bukan penentu rate)
-
-### Machine-coding (opsional)
-
-- [abhaypaswan/lld-python](https://github.com/abhaypaswan/lld-python) (46★) — pilihan Python terbaik: 17 soal + pytest suite per soal
-- [pulkitent/parking-lot-lld-oop-ood-assignment](https://github.com/pulkitent/parking-lot-lld-oop-ood-assignment) — rubrik tertulis terbaik (12 poin); varian EV charging spots + tarif; dormant (push 2021)
-- [sasrivas25/machine-coding-lld-interview-problems](https://github.com/sasrivas25/machine-coding-lld-interview-problems) (133 soal) — "Message Queue Consumer: Idempotency, Retries, DLQ", reservation-with-expiry
 
 ### Pola yang bisa ditiru dari repo kecil (0★ — jangan dikutip sebagai kode terbukti)
 
@@ -54,11 +47,6 @@ Semua di bawah lolos verifikasi (ada, URL live, isi terverifikasi) tapi **maturi
 
 - [aryui-2902/LLD](https://github.com/aryui-2902/LLD) — 33 soal Python (9/16/8); `problems/medium/rate_limiter` = TokenBucket + SlidingWindow **dengan injectable Clock** terverifikasi di test-nya (paling dekat dengan FakeClock matthews-wong). ⚠️ Solusi referensi disertakan — pakai untuk baca solusi SETELAH attempt, bukan soal ujian murni
 - [jeet-43/token-bucket-rate-limiter](https://github.com/jeet-43/token-bucket-rate-limiter) — token bucket stdlib + pytest sungguhan (monkeypatch `time.monotonic`); clock di-hardcode, tanpa injectable — latihan menulis test saja
-
-### LLD problem-source
-
-- [ashishps1/awesome-low-level-design](https://github.com/ashishps1/awesome-low-level-design) (28k★, GPL-3.0) — 25+ brief markdown ber-difficulty; TIDAK ada rate limiter di daftar-nya; brief doang (walkthrough Java) — implement Python sendiri
-- [ravip18596/MachineCoding](https://github.com/ravip18596/MachineCoding) (Apache-2.0, aktif s.d. 26 Nov) — ter-maintain dari semua kandidat; **shape baru: `MovieTicketBookingSystem` seat-hold-with-expiry**; campuran Python/Go/Java, tanpa test
 
 ## Keputusan stack (fan-out riset, 2026-11-30)
 
@@ -87,7 +75,6 @@ Semua di bawah lolos verifikasi (ada, URL live, isi terverifikasi) tapi **maturi
 - `github.com/Qwello/*` — fork EVerest, sebagian stale (`everest-rust` bukan fork tapi original, dormant: push 2023-07). Cukup disebut "Rust masuk ke charging stack"
 - [EVerest/everest-core](https://github.com/EVerest/everest-core) → ganti nama jadi **[EVerest/EVerest](https://github.com/EVerest/EVerest)** (302★, aktif) + [EVerest/libocpp](https://github.com/EVerest/libocpp) (C++)
 - [ltekieli/librecharge](https://github.com/ltekieli/librecharge) — sudah keluar GitHub (404; Gitea self-hosted tidak bisa diverifikasi, domain tidak resolve)
-- [NikhilJHA01/Machine-Coding-Round](https://github.com/NikhilJHA01/Machine-Coding-Round) (258★) — BUKAN backend: 22 folder semua React/frontend; nama nabrak [lavakumarThatisetti/Machine-Coding-Round](https://github.com/lavakumarThatisetti/Machine-Coding-Round) (521★, 551 file Java, 0 test, 0 Python — inspiration problem-statement saja, jangan dieksekusi)
 
 ## Skeleton repo (siap, 2026-11-30)
 

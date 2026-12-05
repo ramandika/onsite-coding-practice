@@ -1,17 +1,10 @@
-# Strong Python Programming Skills — cara menunjukkannya di onsite ~3 jam
+# Strong Python Programming Skills
 
-Konteks: bar dari postingan **Backend Developer** adalah "**Strong Python programming skills**" (bukan expert-level — itu kalimat postingan Senior SD). Di format ~3 jam + presentasi, yang dibaca evaluator bukan trik Python, tapi: boundary yang benar, idiom yang nggak perlu diterjemahkan, dan test yang membuktikan judgment. Terjemahan langsung ke stack locked (FastAPI sync + sqlite3 stdlib + pytest; OCPP 1.6 Central System).
-
-Tag senioritas di judul tiap topik:
-
-- **[Semua]** — sinyal baseline, dihitung untuk Backend Developer *dan* Senior SD.
-- **[Senior]** — delta untuk bar "expert-level Python". Sinyalnya ada di *reasoning* (alternatif yang ditolak, ukuran, prioritas), bukan di jumlah fitur — kalau butuh fitur tambahan, itu breadth, jangan.
-
-Rubric yang relevan (GUIDE.md 2026-12-01): code organization + judgment bobotnya lebih tinggi dari raw correctness; reviewer membaca test coverage sebagai bagian kualitas kode; self-corrected bug = sinyal positif.
+Konteks: bar dari postingan **Backend Developer** adalah "**Strong Python programming skills**" (bukan expert-level — itu kalimat postingan Senior SD). Terjemahan langsung ke stack locked (FastAPI sync + sqlite3 stdlib + pytest; OCPP 1.6 Central System).
 
 ---
 
-## 1. [Semua] Boundary rapi — Pydantic, biarkan FastAPI validasi
+## 1. Boundary rapi — Pydantic, biarkan FastAPI validasi
 
 Request/response punya model. Error 422 natural dari framework, bukan `if not data: return 400` manual. Timezone-aware dari awal — billing window + timezone adalah spot klasik yang membedakan kandidat.
 
@@ -37,7 +30,7 @@ POST /events  body benar → 201, idempotent
 
 **Invariant yang diucapkan saat menulis:** semua timestamp internal UTC-aware; konversi lokal cuma di tepi.
 
-## 2. [Semua] sqlite3 dipakai seperti orang yang pernah memakainya
+## 2. sqlite3 dipakai seperti orang yang pernah memakainya
 
 Tiga sinyal murah: `Row` factory, transaksi via `with conn:`, SQL selalu parametrized.
 
@@ -70,7 +63,7 @@ def ingest_event(conn: sqlite3.Connection, ev: MeterValue) -> bool:
 
 **Jangan pernah**: f-string SQL, `conn.execute` di route tanpa transaksi, `conn` global tanpa per-request lifecycle.
 
-## 2b. [Senior] sqlite under concurrency — dibahas sebelum ditanya
+## 2b. sqlite under concurrency — dibahas sebelum ditanya
 
 `ON CONFLICT` idiom (atas) tetap; yang membedakan: sqlite punya satu writer, dan `database is locked` muncul pada ingest konkuren. Senior yang pernah kena mengucapkan jawabannya tanpa diingatkan.
 
@@ -86,7 +79,7 @@ def connect(path: str) -> sqlite3.Connection:
 - Transaksi **pendek** (`with conn:`), tanpa I/O jaringan di dalam transaksi — kebijakan, bukan kebetulan.
 - **Kalau ditanya "kenapa tidak async":** bukan "karena stack locked", tapi: bottleneck-nya disk, bukan network; event loop tidak menghasilkan apa-apa di handler yang cuma menunggu file; uvicorn tetap punya threadpool untuk sync. Ini harus terdengar seperti pernah memikirkannya, bukan doa.
 
-## 3. [Semua] Urutan diselesaikan saat baca — ordering key
+## 3. Urutan diselesaikan saat baca — ordering key
 
 Vendor retry + reorder → state dihitung dari query saat baca, bukan mesin state saat tulis. Delta per sampel (LAG), karena last-first DAN max-min sama-sama salah saat meter reset (100,105,0,3 → max-min=105, seharusnya 8).
 
@@ -135,9 +128,9 @@ Catatan verifikasi (dijalankan live di sqlite stdlib, 2026-12-02): klaim trap be
 
 Komentar `# why` di sini = makanan presentasi: *"settlement adalah query, bukan state terpisah; delta per sampel tahan meter reset dan reorder."*
 
-## 3b. [Senior] Keputusan disertai alternatif yang ditolak
+## 3b. Keputusan disertai alternatif yang ditolak
 
-Delta tipis di atas §3: setiap keputusan dapat satu kalimat "alternatif + kenapa ditolak", di kode ATAU di presentasi — bukan ADR formal (panjang = penalti breadth).
+Setiap keputusan disertai satu kalimat "alternatif + kenapa ditolak", di kode ATAU di presentasi.
 
 ```python
 # Alternatif yang ditolak:
@@ -148,13 +141,12 @@ Delta tipis di atas §3: setiap keputusan dapat satu kalimat "alternatif + kenap
 #    ukuran data exam; minatnya muncul saat 10x. (Diucapkan saat presentasi.)
 ```
 
-**Ukuran sinyal** (kalimat ini lebih bernilai dari README tentang arsitektur):
-> "Kalau datanya 10x, saya materialisasi per-hari dan invalidate saat ingest; batasnya: 1 tulisan/hari/charger, ~10^5 baris/hari — masih aman di sqlite."
+> Kalau datanya 10x, saya materialisasi per-hari dan invalidate saat ingest; batasnya: 1 tulisan/hari/charger, ~10^5 baris/hari — masih aman di sqlite.
 
 Dan idempotency di kedua tepi: `ON CONFLICT` di DB (§2) + **dedup key diturunkan dari kebenaran transport** — `(transaction_id, timestamp)`, sama persis di kedua attempt vendor retry. Invariant sebagai kalimat uji:
 > "Key-nya harus stabil terhadap retry yang identik. Kalau ada timestamp server ikut, vendor retry dua kali menghasilkan dua baris — test dedup menangkapnya."
 
-## 4. [Semua] Test sebagai bukti — sepanjang build, bukan fase akhir
+## 4. Test sebagai bukti — sepanjang build, bukan fase akhir
 
 Satu fixture di `conftest.py`, `parametrize` untuk adversarial cases, `freezegun` untuk window. Endpoint selesai → test jalan sebelum lanjut.
 
@@ -199,7 +191,7 @@ def test_daily_window_closes_after_utc_midnight(client):
 
 **Pola test = risiko**: normal → happy path; boundary → tepi window/reorder; adversarial → duplicate/malformed/meter-reset; regression → bug yang barusan difix.
 
-## 4b. [Senior] Dua test yang kandidat Backend biasanya tak menulis
+## 4b. Dua test yang biasanya tak ditulis
 
 **Concurrency** — dua thread ingest event-id sama persis → satu insert baru, satu duplikat, settlement tak pernah 2x (ini yang membuktikan §2b, bukan klaim di README):
 
@@ -212,7 +204,7 @@ def test_concurrent_ingest_is_idempotent(tmp_path):
 
 **Dedup-key stability** — kalimat invariant di §3b dijadikan test: dua attempt dengan key yang sama → satu baris; key dengan timestamp server → dua baris (regression net saat key "diperbaiki").
 
-## 5. [Semua] Self-correct satu bug dan biarkan terlihat
+## 4c. Self-correct satu bug dan biarkan terlihat
 
 Bug yang ketemu via test sendiri lalu difix = sinyal rubric eksplisit. Contoh kalimat presentasi yang jujur dan dinilai positif:
 
@@ -220,7 +212,7 @@ Bug yang ketemu via test sendiri lalu difix = sinyal rubric eksplisit. Contoh ka
 
 **Jangan** sembunyikan history commit; **jangan** juga dramatisasi — satu cukup. Level senior: tambah satu *design* yang berubah — "awalnya saya pakai state terpisah; test reorder menangkapnya; balik ke event-log." Dua sinyal di satu kalimat.
 
-## 5b. [Semua] Sisi charger — OCPP: arah pesanan harus benar
+## 5. Sisi charger — OCPP: arah pesanan harus benar
 
 Di OCPP 1.6, **charger yang mengirim** BootNotification / StartTransaction / MeterValues / StopTransaction (`cp.call(...)`), dan **Central System yang menerima** lewat `@on`. `@on(Action.start_transaction)` di sisi charger tidak pernah terpicu — itu bug arah. Tidak ada `POST /transactions` dari charger: spesifiknya, **Central System yang assign `transaction_id` di `StartTransaction.conf`**.
 
@@ -305,7 +297,7 @@ asyncio.run(main())
 
 Sinyal yang terlihat di sini: arah pesanan benar (`@on` di CS, `cp.call` di charger), `transaction_id` di-assign CS sesuai spec, dedup key tetap `(transaction_id, timestamp)` untuk retry MeterValues, dan simulator jadi *bukti hidup* di presentasi — jalankan skripnya, tampilkan settlement berubah.
 
-## 6. [Senior] Python depth — terlihat dari 2–3 hal yang tepat, bukan banyak fitur
+## 6. Python depth — terlihat dari 2–3 hal yang tepat, bukan banyak fitur
 
 | Pilih | Jangan |
 |---|---|
@@ -318,57 +310,11 @@ Sinyal yang terlihat di sini: arah pesanan benar (`@on` di CS, `cp.call` di char
 
 Penalti senior justru lebih tajam: satu file tanpa error handling yang berarti jauh lebih kelihatan pada level senior; kode harus terbaca seperti kode tim, bukan latihan kata.
 
-## 7. [Senior] Performance sebagai pengukuran + EXPLAIN, bukan optimasi
+## 7. Performance sebagai pengukuran + EXPLAIN, bukan optimasi
 
 - Index nyata: unique `(event_id)` (dedup terpaksa) + composite `(charger_id, transaction_id, recorded_at)` (settlement); satu kalimat "yang lain biarkan dulu — ukur, bukan tebak".
 - `EXPLAIN QUERY PLAN` dibawakan di terminal saat presentasi, 10 detik, nilai tinggi.
 - Pagination di read API (`LIMIT/OFFSET` atau keyset — pilih satu, jelaskan kenapa itu cukup di 3 jam): LIMIT lebih pendek; keyset dibahas lisan sebagai jawaban kalau dikritik.
 - Jangan benchmark buatan; satu test yang menyentuh ukuran data (misal 1000 event) cukup.
 
-## 8. [Semua] Presentasi — framing per level
-
-Skeleton [Semua]: diagram 5 menit (setiap box satu kalimat kenapa; 6 box → hapus 2), `uv run pytest -q` hijau sejak menit 5, simulator hidup, health endpoint dari awal.
-
-Delta [Senior]:
-1. "What breaks at 10x" — jawab 2 hal nyata (sqlite single writer; window full-scan per query) + mitigasi 1 hari.
-2. "Kalau 3 jam lagi" — pilih **satu**: materialisasi per-hari (kalau datanya besar) atau swap Postgres (kalau brief hint DB sungguhan). Jawaban yang memprioritaskan, bukan daftar kemungkinan.
-3. Self-corrected bug + design-changed story (§5) — dua sinyal di satu kalimat.
-
-## 9. Anti-pattern yang menurunkan skor
-
-| Jangan | Level | Kenapa dinilai lemah |
-|---|---|---|
-| Abstract repository / class hierarchy | Semua | Over-engineering = penalti judgment signal |
-| Async di handler sync tanpa alasan | Semua | Stack locked sync; campur aduk = belum paham modelnya |
-| Helper "untuk nanti" / config option | Semua | YAGNI; reviewer membaca baris yang tidak bertanggung jawab |
-| Clever one-liner | Semua | Perlu diterjemahkan = bukan idiom |
-| README golden + fitur bocor | Semua | Breadth > depth = penalti; 70% bersih/tested menang |
-| ADR formal / doc arsitektur panjang | Senior | Waktu 3 jam; breadth over depth di rubric |
-| async karena "scalability" | Senior | sqlite tidak async; jargon tanpa kebutuhan |
-| Benchmark buatan / micro-optimise tanpa ukur | Senior | Senior mengukur; junior mengoptimize |
-| Jawaban "10x?" berupa daftar kemungkinan | Senior | Senior memprioritaskan; daftar = tak pernah memilih |
-| Retry/backoff/circuit-breaker demi tampil paham | Senior | YAGNI — tidak ada network calls yang belum reliable di kode ini |
-
-Bonus murah [Semua]: `uv run pytest -q` hijau sejak menit 5, README cuts jujur yang disengaja, health endpoint ada sejak awal — skeleton sudah menyediakan ketiganya.
-
----
-
-## Pemetaan ke sinyal rubric
-
-| Aksi di atas | Dimensi rubric yang dinilai | Level |
-|---|---|---|
-| Pydantic + 422 + UTC-aware | Correctness di boundary | Semua |
-| `ON CONFLICT` + dedup-test | Stated invariant + testing (adversarial) | Semua |
-| Settlement = query, delta kwh via LAG | Judgment / trade-off reasoning di presentasi | Semua |
-| WAL + busy_timeout + conn-per-thread + uji 2 thread | Correctness under concurrency (expert Python) | Senior |
-| Alternatif ditolak inline (`# Alternatif yang ditolak`) | Judgment / trade-off tanpa breadth | Senior |
-| Fixture + parametrize + freezegun | Testing (risk-based, sepanjang build) | Semua |
-| Concurrency + dedup-key-stability test | Testing (yang Backend biasanya melewatkan) | Senior |
-| Self-correct 1 bug (+ 1 design yang berubah) | Testing; self-corrected bug = positif | Semua (+Senior) |
-| Index + EXPLAIN + pagination 1 pilihan | Performance awareness sebagai pengukuran | Senior |
-| "What breaks at 10x" 2 hal + "kalau 3 jam lagi" 1 | Judgment di presentasi | Senior |
-| Tanpa ORM/queue/class hierarchy | Judgment (anti over-engineering) | Semua |
-
-Sumber: GUIDE.md (rubric, Monzo/PostHog/TIH/Holloway), qwello_research_2026-12-02.md §B.1 (bar "Strong Python programming skills" Backend Dev + bar Senior SD, terverifikasi live 2026-12-02).
-
-Verifikasi kode 2026-12-02: §1 (pydantic 422×3 + 201), §2 (ON CONFLICT rowcount True/False), §3 (SQL trap + reset di sqlite stdlib), §4b (2 thread, conn-per-thread, 1 insert baru), §5b **end-to-end** melawan ocpp 2.2.0 + websockets 17.4 (BootNotification → StartTransaction CS-assign tx → 3× MeterValues → StopTransaction → settlement 3.0 kWh). Bug di snippet lama yang dibenahi: `Action.StopTransaction` → `stop_transaction`; `sampledValue` → `sampled_value` (konversi snake_case rekursif); timestamp per-sample tidak valid di schema — dipakai timestamp meterValue.
+Verifikasi kode 2026-12-02: §1 (pydantic 422×3 + 201), §2 (ON CONFLICT rowcount True/False), §3 (SQL trap + reset di sqlite stdlib), §4b (2 thread, conn-per-thread, 1 insert baru), §5 **end-to-end** melawan ocpp 2.2.0 + websockets 17.4 (BootNotification → StartTransaction CS-assign tx → 3× MeterValues → StopTransaction → settlement 3.0 kWh). Bug di snippet lama yang dibenahi: `Action.StopTransaction` → `stop_transaction`; `sampledValue` → `sampled_value` (konversi snake_case rekursif); timestamp per-sample tidak valid di schema — dipakai timestamp meterValue.

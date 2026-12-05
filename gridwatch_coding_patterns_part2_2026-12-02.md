@@ -1,8 +1,7 @@
-# GridWatch — coding patterns, part 2 (second fan-out pass, 2026-12-02)
+# GridWatch — coding patterns, part 2 (2026-12-02)
 
-Continues `gridwatch_coding_patterns_2026-12-02.md` (#1–24). Four targeted reads over
-`/tmp/gridwatch` (ingest edge, billing deep pass, API/ops surface, tests/infra). Same legend:
-✅ maps to Python 3.12 + sqlite3; ⚠️ adapt; ❌ Postgres-only (idea only).
+Continues `gridwatch_coding_patterns_2026-12-02.md` (#1–24).
+Legend: ✅ maps to Python 3.12 + sqlite3; ⚠️ adapt; ❌ Postgres-only (idea only).
 
 ---
 
@@ -288,8 +287,6 @@ jitter become exact. Python: constructor-inject `clock`, `sleep`, `random`, http
 batched P99.9, vendor lag split as a separate renegotiation metric, "show data age on every
 tile". SLI table with an Owner column; claims only what the slice ships; browser render beacon
 uses a monotonic clock to avoid clock-offset math. Presentation portable as-is.
-
----
 
 ## M. Checked and NOT found (don't invent these, and mention their absence)
 

@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>qwello node map</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root { --bg:#0f141a; --panel:#171e26; --text:#e6e9ec; --muted:#8b98a5; --ok:#3fae6a; --fault:#d9534f; --accent:#4c8bf5; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--text); height:100vh; display:flex; }
+  #map { flex:1; min-width:0; }
+  #side { width:340px; background:var(--panel); display:flex; flex-direction:column; border-left:1px solid #232d38; }
+  #side h1 { font-size:15px; margin:12px 14px 4px; }
+  #updated { margin:0 14px 8px; color:var(--muted); font-size:12px; }
+  #nodeInfo { margin:0 14px 10px; padding:8px 10px; border:1px solid #232d38; border-radius:6px; font-size:13px; display:none; }
+  #nodeInfo.on { border-color: var(--accent); }
+  #feed { flex:1; overflow-y:auto; padding:0 14px 14px; border-top:1px solid #232d38; }
+  .ev { padding:6px 0; border-bottom:1px solid #232d38; }
+  .ev .meta { color:var(--muted); font-size:12px; }
+  .ev .kind { font-weight:600; }
+  .ev.fault .kind { color:var(--fault); }
+  .badge { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; }
+  .badge.meter { background:var(--ok); }
+  .badge.heartbeat { background:var(--accent); }
+  .badge.fault { background:var(--fault); }
+  .leaflet-container { background:var(--bg); }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="side">
+  <h1>qwello — 10 nodes DE</h1>
+  <div id="updated">loading…</div>
+  <div id="nodeInfo"></div>
+  <div id="feed"></div>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const map = L.map("map").setView([51.1, 10.4], 6);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+  { attribution: "&copy; OpenStreetMap" }).addTo(map);
+const markers = {};   // node_id -> marker
+let selected = null;
+let lastSelected = null;
+
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+function ago(ts) {
+  const s = Math.max(0, (Date.now() - new Date(ts).getTime()) / 1000);
+  if (s < 60) return Math.floor(s) + "s ago";
+  if (s < 3600) return Math.floor(s / 60) + "m ago";
+  if (s < 86400) return Math.floor(s / 3600) + "h ago";
+  return Math.floor(s / 86400) + "d ago";
+}
+
+function render(ev) {
+  const d = document.createElement("div");
+  d.className = "ev" + (ev.kind === "fault" ? " fault" : "");
+  d.innerHTML =
+    '<div><span class="badge ' + esc(ev.kind) + '"></span>' +
+    '<span class="kind">' + esc(ev.kind) + "</span> · " + esc(ev.node_id) +
+    (ev.kw == null ? "" : " · " + ev.kw + " kW") + "</div>" +
+    '<div class="meta">' + esc(ago(ev.ts)) + (ev.payload ? " · " + esc(ev.payload) : "") + "</div>";
+  return d;
+}
+
+async function refresh() {
+  const nodes = await (await fetch("/nodes")).json();
+  for (const n of nodes) {
+    if (!markers[n.node_id]) {
+      markers[n.node_id] = L.marker([n.lat, n.lon]).addTo(map);
+      markers[n.node_id].node_id = n.node_id;
+      markers[n.node_id].on("click", () => select(n.node_id));
+    }
+    const m = markers[n.node_id];
+    // skew_s (vendor clock - server clock, seconds) is the tell for a stale-looking "latest" reading
+    const skew = n.skew_s == null ? "" : (Math.abs(n.skew_s) < 5 ? "" : " · clock " + (n.skew_s > 0 ? "+" : "") + Math.round(n.skew_s) + "s");
+    m.bindTooltip(n.site + (n.last_ts ? " · " + ago(n.last_ts) + " · " + n.last_kind + (n.last_kw != null ? " " + n.last_kw + " kW" : "") + skew : " · no data"));
+    drawMarker(m);
+  }
+  document.getElementById("updated").textContent =
+    "updated " + new Date().toLocaleTimeString() + " — " + nodes.length + " nodes";
+  if (selected) return select(selected);  // feed is per-node while focused; select() owns the list
+  const evs = await (await fetch("/events?limit=30")).json();
+  const feed = document.getElementById("feed");
+  feed.innerHTML = "";
+  evs.forEach(ev => feed.appendChild(render(ev)));
+}
+
+function drawMarker(m) {
+  const sel = m.node_id === selected;
+  // selected node: bigger, accent-blue disc, drawn above other markers
+  m.setIcon(L.divIcon({
+    className: "",
+    html: '<svg width="' + (sel ? 50 : 36) + '" height="' + (sel ? 59 : 42) + '" viewBox="0 0 26 30">' +
+      '<circle cx="13" cy="13" r="10" fill="' + (sel ? "#4c8bf5" : "#2b6cb0") + '" stroke="#fff" stroke-width="' + (sel ? 3 : 2) + '"/>' +
+      '<path d="M15 6 L8 14 H12 L11 20 L18 11 H14 Z" fill="#f7d13d"/></svg>',
+    iconSize: [sel ? 50 : 36, sel ? 59 : 42],
+    iconAnchor: [sel ? 25 : 18, sel ? 59 : 42]
+  }));
+  m.setZIndexOffset(sel ? 1000 : 0);
+}
+
+function select(id) {
+  selected = id;
+  for (const k in markers) drawMarker(markers[k]);
+  if (lastSelected !== id) { lastSelected = id; if (markers[id]) map.setView(markers[id].getLatLng(), 8); }
+  fetch("/events?node_id=" + encodeURIComponent(id) + "&limit=10").then(r => r.json()).then(evs => {
+    const info = document.getElementById("nodeInfo");
+    info.classList.add("on");
+    info.style.display = "block";
+    info.innerHTML = "<b>" + esc(id) + "</b> — last 10 events" +
+      (evs.length ? "" : " (no data yet)");
+    const feed = document.getElementById("feed");
+    feed.innerHTML = "";
+    evs.forEach(ev => feed.appendChild(render(ev)));
+  });
+}
+
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>
