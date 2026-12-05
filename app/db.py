@@ -32,6 +32,9 @@ def connect() -> sqlite3.Connection:
     # vendor reconnect bursts write back-to-back: wait on locks instead of 'database is locked' -> 500 -> sim drops the event
     conn.execute("PRAGMA busy_timeout = 5000")
     conn.execute("PRAGMA journal_mode = WAL")
+    # schema.sql's REFERENCES is a no-op without this pragma per connection: broken (orphaned) data
+    # must not slip in silently via any write path
+    conn.execute("PRAGMA foreign_keys = ON")
     if path not in _inited:
         conn.executescript((Path(__file__).parents[1] / "schema.sql").read_text())
         # idempotent migration for DBs created before the session columns existed (SQLite has no ALTER ... IF NOT EXISTS)

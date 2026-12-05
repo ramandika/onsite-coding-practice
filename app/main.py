@@ -48,10 +48,17 @@ class EventIn(BaseModel):
             return v
         raise ValueError(f"kw is not numeric: {v!r}")
 
+    @field_validator("event_id", "node_id", "ts", mode="before")
+    @classmethod
+    def _strip_ids(cls, v: Any) -> Any:
+        # strip ids: "  " passes min_length=1 otherwise — " " vs "   " would collide dedup keys,
+        # split sessions, and mask real events; whitespace-only collapses to "" and fails validation/ingest
+        return v.strip() if isinstance(v, str) else v
+
     @field_validator("txn", mode="before")
     @classmethod
     def _txn_blank(cls, v: Any) -> Any:
-        if v == "":  # vendor sends "" for "no txn yet": same meaning as null everywhere (settlement, attach, dedup)
+        if v == "" or (isinstance(v, str) and not v.strip()):  # blank/whitespace-only = no txn yet ("  " is not a session)
             return None
         return v
 
@@ -171,12 +178,22 @@ def _signature_ok(request: Request, raw: bytes) -> bool:
     )
 
 
+_MAX_EVENT_BODY = 1024 * 1024  # shortcut: events are small JSON; a bigger body cannot be buffered safely or kept losslessly
+
+
 async def _verify_event_signature(request: Request) -> None:
     # contract: HMAC-SHA512 over the exact raw body, compared with hmac.compare_digest; accepted headers are
     # X-Event-Signature or X-HMAC-SHA512-Signature; the digest may be lowercase/uppercase hex or base64;
     # QWELLO_EVENT_SECRET is a comma-separated rotation list whose entries are tried as raw UTF-8 bytes and,
     # when they decode, as base64-decoded bytes
-    if not _signature_ok(request, await request.body()):
+    cl = request.headers.get("content-length")
+    if cl and cl.isdigit() and int(cl) > _MAX_EVENT_BODY:
+        # 413, not quarantine: an oversized body cannot be buffered or stored losslessly (the other never-error exception, like 401)
+        raise HTTPException(status_code=413, detail="event body too large")
+    raw = await request.body()
+    if len(raw) > _MAX_EVENT_BODY:  # the header can lie or be absent; body is fully buffered by now, so this only stops it here
+        raise HTTPException(status_code=413, detail="event body too large")
+    if not _signature_ok(request, raw):
         # 401, not quarantine: an unauthentic body is not something redelivery can fix (the one exception to never-error)
         raise HTTPException(status_code=401, detail="invalid or missing event signature")
 
@@ -191,7 +208,13 @@ def ingest(event: EventIn) -> dict:
 
 
 def _ingest(conn: sqlite3.Connection, event: EventIn) -> dict:
-    raw = event.model_dump_json()  # kept with any quarantine row, so replay is lossless (unit/txn/energy included)
+    try:
+        raw = event.model_dump_json()  # kept with any quarantine row, so replay is lossless (unit/txn/energy included)
+    except ValueError:
+        # pydantic-core's serializer bails on pathological payloads (e.g. nesting ~300-7000 deep) AFTER the
+        # parser accepted them: still ack + quarantine per doc §4 — the vendor's retries can never fix this body
+        return _quarantine(
+            conn, event.event_id, event.node_id, event.ts, event.kind, event.kw, event.payload, None)
     if not conn.execute("SELECT 1 FROM nodes WHERE node_id = ?", (event.node_id,)).fetchone():
         # doc §4: an unverifiable addressee is acked + kept, never errored — 404 makes the sender retry, then the event vanishes
         r = _quarantine(conn, event.event_id, event.node_id, event.ts, event.kind, event.kw, event.payload, raw)
@@ -234,16 +257,33 @@ def _ingest(conn: sqlite3.Connection, event: EventIn) -> dict:
                 _quarantine(conn, event.event_id, event.node_id, event.ts, event.kind, event.kw, event.payload, raw)
                 return {"ok": True, "conflicting_duplicate": True, "stored": dict(prior)}
             return {"ok": True, "duplicate": True, "stored": dict(prior)}
-    cur = conn.execute(
-        """
+    insert_sql = """
         INSERT INTO events (event_id, node_id, ts, kind, kw, payload, received_at, txn, seq, offline, energy_wh)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(event_id) DO NOTHING
-        """,
-        (event.event_id, event.node_id, ts, kind, kw_stored, payload, received_at,
-         event.txn, event.seq, int(event.offline), energy_wh),
-    )
-    conn.commit()
+        """
+    try:
+        cur = conn.execute(
+            insert_sql,
+            (event.event_id, event.node_id, ts, kind, kw_stored, payload, received_at,
+             event.txn, event.seq, int(event.offline), energy_wh),
+        )
+        conn.commit()
+    except sqlite3.IntegrityError:
+        # the natural-key partial unique indexes decided the race: a concurrent retry landed first.
+        # Resolve exactly like the sequential path — one ack, one winner, never 500, never two start rows.
+        conn.rollback()
+        prior = conn.execute(
+            "SELECT * FROM events WHERE node_id = ? AND kind = 'start' AND ts = ? AND txn IS ? LIMIT 1",
+            (event.node_id, ts, event.txn)).fetchone()
+        if prior is None:
+            raise  # not our constraint: re-raise for the 503/db-busy-style handling above
+        prior = dict(prior)
+        if (prior["kw"], _payload_key(prior["payload"]), prior["seq"], int(prior["offline"] or 0), prior["energy_wh"]) != (
+                kw_stored, payload_key, event.seq, int(event.offline), energy_wh):
+            _quarantine(conn, event.event_id, event.node_id, event.ts, event.kind, event.kw, event.payload, raw)
+            return {"ok": True, "conflicting_duplicate": True, "stored": prior}
+        return {"ok": True, "duplicate": True, "stored": prior}
     if cur.rowcount == 0:  # duplicate: same id + different payload = vendor bug, quarantine it
         stored = dict(conn.execute("SELECT * FROM events WHERE event_id = ?", (event.event_id,)).fetchone())
         # compare canonical ts/payload so identical retries match (dedup key must survive retry);
@@ -278,8 +318,19 @@ async def db_busy(request: Request, exc: sqlite3.OperationalError) -> JSONRespon
 
 
 def _quarantine(conn, event_id, node_id, ts, kind, kw, payload, raw: str | None = None) -> dict:
+    # structurally-invalid observations can carry dicts/lists/None in address fields: coerce to text so the
+    # observation is kept — a raw bind would raise InterfaceError -> 503, and the vendor would retry this
+    # body forever when the contract (doc §4) says ack + quarantine
+    node_id, ts, kind = (v if isinstance(v, str) else str(v) if v is not None else ""
+                         for v in (node_id, ts, kind))
     if not isinstance(payload, str):
-        payload = json.dumps(payload, default=str, sort_keys=True)
+        try:
+            payload = json.dumps(payload, default=str, sort_keys=True)
+        except (ValueError, RecursionError):  # deep/unserializable payload: keep a text hint...
+            try:
+                payload = str(payload)
+            except RecursionError:
+                payload = ""  # pathological nesting beyond repr depth: the address fields still keep it identifiable
     # idx_quarantine_obs dedups identical retries; different payload for the same event_id still lands
     conn.execute(
         """
@@ -364,7 +415,7 @@ async def quarantine_malformed(request: Request, exc: RequestValidationError) ->
                             headers={"Retry-After": "5"})
     try:
         obs = json.loads(raw)
-    except (ValueError, UnicodeDecodeError):
+    except (ValueError, UnicodeDecodeError, RecursionError):  # pathological nesting: keep the raw text instead
         obs = None
     # structurally invalid bodies: ack + quarantine — 422 would be dropped by the vendor after retries,
     # and redelivery can never fix a malformed payload (doc §4), so even unattributable bodies are kept
@@ -432,19 +483,23 @@ def sessions() -> list[dict]:
                 WHERE txn IS NOT NULL AND txn != '' AND kind = 'start'
             ),
             merged AS (
-                SELECT txn, node_id, ts, kind, energy_wh, seq, received_at
+                SELECT txn, node_id, ts, kind, energy_wh, seq, received_at, 0 AS own_rows
                 FROM events WHERE txn IS NOT NULL AND txn != ''
                   AND kind IN ('start', 'meter', 'stop')
                 UNION ALL
                 -- offline session shape (doc §2): a transactional event queued before the vendor had the
                 -- txn id attaches to the next session that opens on the same node (one session per node at a time)
                 SELECT (SELECT w.txn FROM win w WHERE w.node_id = e.node_id AND w.first_ts >= e.ts
+                        -- attach cap: a txn-less prefix older than 1 h before the window opens is a dead
+                        -- session, not this session's offline queue — its registers would corrupt the bill
+                        -- (integer epoch seconds: julianday double math breaks on the exact-1h boundary)
+                        AND strftime('%s', substr(w.first_ts, 1, 19)) - strftime('%s', substr(e.ts, 1, 19)) <= 3600
                         AND NOT EXISTS (SELECT 1 FROM started s WHERE s.node_id = w.node_id AND s.txn = w.txn)
                         -- shortcut: an orphan txn-less start with NO intervening started session is indistinguishable
                         -- from a legitimate offline prefix; it attaches (own_start = 0) and n_starts flags it for reconcile
                         AND NOT EXISTS (SELECT 1 FROM win w2 JOIN started s2 ON s2.node_id = w2.node_id AND s2.txn = w2.txn
                                         WHERE w2.node_id = e.node_id AND e.ts <= w2.last_ts AND w2.first_ts < w.first_ts)
-                        ORDER BY w.first_ts LIMIT 1), e.node_id, e.ts, e.kind, e.energy_wh, e.seq, e.received_at
+                        ORDER BY w.first_ts LIMIT 1), e.node_id, e.ts, e.kind, e.energy_wh, e.seq, e.received_at, 1 AS own_rows
                 FROM events e WHERE e.txn IS NULL AND e.kind IN ('start','meter')
                   -- a txn-less stop never attaches: doc §2's queued prefix ends with a txn'd stop, so a stray one
                   -- only closes a foreign session; a lone txn-less meter (start discarded) would poison wh_min
@@ -452,16 +507,28 @@ def sessions() -> list[dict]:
                       SELECT 1 FROM events os WHERE os.node_id = e.node_id AND os.txn IS NULL
                       AND os.kind = 'start' AND os.ts <= e.ts))
             ),
-            stops AS (SELECT txn, node_id, MAX(ts) AS stop_ts FROM merged WHERE kind = 'stop' GROUP BY txn, node_id),
+            -- the FIRST stop ends the session (doc §2, one session at a time): a second stop row under a new
+            -- event_id with a later ts must not widen the exclusion window and readmit post-stop registers
+            stops AS (SELECT txn, node_id, MAX(CASE WHEN kind = 'start' THEN ts END) AS start_ts,
+                             MIN(CASE WHEN kind = 'stop' THEN ts END) AS stop_ts
+                      FROM merged WHERE txn IS NOT NULL AND kind IN ('start', 'stop')
+                      GROUP BY txn, node_id),
             tx AS (
                 SELECT t.txn, t.node_id,
                        MIN(t.ts) AS first_ts, MAX(t.ts) AS last_ts, MAX(t.received_at) AS last_rx, COUNT(*) AS n_events,
                        SUM(t.kind = 'start') AS n_starts,          -- 0 = orphan stop, kept visible for reconcile (doc §4)
                        SUM(t.kind = 'stop') AS stops,              -- closed the moment any stop landed, whenever it landed
-                       MAX(CASE WHEN t.kind = 'start' THEN t.energy_wh END) AS wh_start,
-                       -- registers stamped after the stop are not this session's charging (the stop's own meterStop is kept)
-                       MIN(CASE WHEN s.stop_ts IS NULL OR t.ts <= s.stop_ts THEN t.energy_wh END) AS wh_min,
-                       MAX(CASE WHEN s.stop_ts IS NULL OR t.ts <= s.stop_ts THEN t.energy_wh END) AS wh_max
+                       MAX(CASE WHEN t.kind = 'start' AND t.energy_wh >= 0 THEN t.energy_wh END) AS wh_start,
+                       -- window rule: registers stamped after the stop are not this session's charging (the stop's own
+                       -- meterStop is kept). A stop stamped BEFORE the start is a clock-inverted session: the window is
+                       -- unusable (every real register would be excluded -> negative bill), so it filters nothing.
+                       -- Negative registers are physically impossible and never anchor wh boundaries.
+                       MIN(CASE WHEN t.energy_wh >= 0
+                                 AND (s.stop_ts IS NULL OR s.stop_ts < s.start_ts OR t.ts <= s.stop_ts)
+                                THEN t.energy_wh END) AS wh_min,
+                       MAX(CASE WHEN t.energy_wh >= 0
+                                 AND (s.stop_ts IS NULL OR s.stop_ts < s.start_ts OR t.ts <= s.stop_ts)
+                                THEN t.energy_wh END) AS wh_max
                 FROM merged t LEFT JOIN stops s ON s.txn = t.txn AND s.node_id = t.node_id
                 WHERE t.txn IS NOT NULL
                 GROUP BY t.txn, t.node_id
@@ -493,8 +560,10 @@ def sessions() -> list[dict]:
                    COALESCE(r.register_reset, 0) AS register_reset
             FROM tx t
             LEFT JOIN (
+                -- gaps over the session's own rows only: an attached offline prefix queues events with a
+                -- vendor ts but its own seq stream — mixing streams counts holes that were never missing
                 SELECT txn, node_id, (MAX(seq) - MIN(seq) + 1) - COUNT(DISTINCT seq) AS gaps
-                FROM merged WHERE txn IS NOT NULL AND seq IS NOT NULL
+                FROM merged WHERE txn IS NOT NULL AND seq IS NOT NULL AND own_rows = 0
                 GROUP BY txn, node_id
             ) g ON g.txn = t.txn AND g.node_id = t.node_id
             LEFT JOIN (SELECT txn, node_id, MAX(reset) AS register_reset FROM reg GROUP BY txn, node_id) r
@@ -504,7 +573,20 @@ def sessions() -> list[dict]:
             """,
             (cutoff,),
         )
-        return [dict(r) for r in rows]
+        # doc §6 sanity bound: a session cannot bill more energy than its wallclock span could charge at any
+        # conceivable rate — a garbled-but-finite register (or the attached-prefix max) beyond that leaves
+        # billing unknowable (NULL), the same contract as n_starts > 1
+        out = []
+        for r in rows:
+            d = dict(r)
+            if d["energy_kwh"] is not None and d["first_ts"] and d["last_ts"]:
+                hours = (datetime.fromisoformat(d["last_ts"]) - datetime.fromisoformat(d["first_ts"])).total_seconds() / 3600
+                # shortcut: 1000 kW flat-rate bound + 0.1 h floor for sub-minute sessions; upgrade to per-site
+                # charger nameplate kW when real config lands
+                if d["energy_kwh"] > max(hours, 0.1) * 1000:
+                    d["energy_kwh"] = None
+            out.append(d)
+        return out
 
 
 @app.get("/")

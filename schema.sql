@@ -24,6 +24,12 @@ CREATE TABLE IF NOT EXISTS events (
 
 CREATE INDEX IF NOT EXISTS idx_events_node_ts ON events(node_id, ts DESC);
 
+-- doc §4 natural key: a retried StartTransaction under a new event_id must not open a second session —
+-- the app-level SELECT-then-INSERT is only best-effort, so the DB enforces the invariant itself
+-- (concurrent races surface as IntegrityError and are acked as duplicate/conflicting_duplicate)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_events_start_nk_txn ON events(node_id, ts, txn) WHERE kind = 'start' AND txn IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_events_start_nk_null_txn ON events(node_id, ts) WHERE kind = 'start' AND txn IS NULL;
+
 -- same event_id, different payload = vendor bug; every observation is kept, nothing is silently dropped
 CREATE TABLE IF NOT EXISTS quarantine (
   event_id TEXT NOT NULL,
