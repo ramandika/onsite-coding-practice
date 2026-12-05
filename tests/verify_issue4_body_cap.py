@@ -33,7 +33,7 @@ def test_oversized_unknown_node_body_rejected_413_not_quarantined(client):
             "kind": "nope", "kw": 1.0, "payload": HUGE}
     r = client.post("/events", json=body)
     assert r.status_code == 413, r.text
-    assert r.json()["quarantined"] is not True  # nothing was kept
+    assert r.json().get("quarantined") is not True  # nothing was kept (a 413 body is {"detail": ...})
     conn = db.connect()
     assert conn.execute("SELECT COUNT(*) FROM quarantine").fetchone()[0] == 0
 

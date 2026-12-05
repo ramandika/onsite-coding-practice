@@ -51,7 +51,9 @@ def test_unattached_txnless_events_are_listed_as_a_synthetic_row(client):
     _post(client, "b1", "10:00", "start", unit="Wh", kw=1000)
     _post(client, "b2", "10:05", unit="Wh", kw=1500)
     row = _row(client, "")
-    assert (row["n_starts"], row["energy_kwh"]) == (1, 0.5)
+    # energy stays NULL: the row is a reconcile signal, not billable energy (registers span
+    # unrelated discarded streams; see test_hardening_2026_12_05.py)
+    assert (row["n_starts"], row["energy_kwh"]) == (1, None)
 
 
 def test_txnless_stop_does_not_close_the_next_session(client):

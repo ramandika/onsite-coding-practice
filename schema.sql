@@ -1,5 +1,5 @@
 -- qwello-exam demo schema. Events are at-least-once from the vendor:
--- dedup happens here (ON CONFLICT event_id), ordering is resolved at read time.
+-- dedup happens here (ON CONFLICT node_id + event_id), ordering is resolved at read time.
 CREATE TABLE IF NOT EXISTS nodes (
   node_id       TEXT PRIMARY KEY,
   site          TEXT NOT NULL,
@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS nodes (
 );
 
 CREATE TABLE IF NOT EXISTS events (
-  event_id    TEXT PRIMARY KEY,
+  event_id    TEXT NOT NULL,
   node_id     TEXT NOT NULL REFERENCES nodes(node_id),
   ts          TEXT NOT NULL,
   kind        TEXT NOT NULL,   -- start | meter | heartbeat | fault | stop
@@ -19,7 +19,12 @@ CREATE TABLE IF NOT EXISTS events (
   txn         TEXT,            -- optional transaction/session id (per txn, per node)
   seq         INTEGER,         -- optional per-txn sequence number (2.0.1 TransactionEvent seqNo analog); /sessions gaps partitions by txn
   offline     INTEGER,         -- 0/1, set on replayed buffered events
-  energy_wh   REAL             -- cumulative energy register (unit = Wh); kw is NULL on these rows
+  energy_wh   REAL,            -- cumulative energy register (unit = Wh); kw is NULL on these rows
+  -- per-station scope (OCPP 2.0: station-generated ids are unique *on this Charging Station* — UUID is only
+  -- a recommendation; a factory-reset counter replay must not quarantine another station's events.
+  -- Real CSMSs, e.g. SteVe, namespace by charge box too). shortcut: a same-node counter restart after
+  -- factory reset still quarantines its own replays — needs a vendor reset signal the API does not carry.
+  PRIMARY KEY (node_id, event_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_events_node_ts ON events(node_id, ts DESC);

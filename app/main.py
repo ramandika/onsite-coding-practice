@@ -191,6 +191,7 @@ async def _verify_event_signature(request: Request) -> None:
         # 413, not quarantine: an oversized body cannot be buffered or stored losslessly (the other never-error exception, like 401)
         raise HTTPException(status_code=413, detail="event body too large")
     raw = await request.body()
+    request.state.raw_body = raw.decode("utf-8", "replace")  # kept for quarantine: the vendor's own bytes are the evidence, unknown fields survive
     if len(raw) > _MAX_EVENT_BODY:  # the header can lie or be absent; body is fully buffered by now, so this only stops it here
         raise HTTPException(status_code=413, detail="event body too large")
     if not _signature_ok(request, raw):
@@ -199,22 +200,26 @@ async def _verify_event_signature(request: Request) -> None:
 
 
 @app.post("/events", dependencies=[Depends(_verify_event_signature)])
-def ingest(event: EventIn) -> dict:
+def ingest(request: Request, event: EventIn) -> dict:
     conn = db.connect()
     try:
-        return _ingest(conn, event)
+        return _ingest(conn, event, getattr(request.state, "raw_body", None))
     finally:
         conn.close()
 
 
-def _ingest(conn: sqlite3.Connection, event: EventIn) -> dict:
+def _ingest(conn: sqlite3.Connection, event: EventIn, raw_text: str | None = None) -> dict:
+    # raw_text = the request's actual bytes (set by the signature dependency); quarantine rows keep them so
+    # vendor fields we don't model yet survive as evidence — re-serialization drops exactly those (replay path
+    # passes the stored raw text straight through)
     try:
-        raw = event.model_dump_json()  # kept with any quarantine row, so replay is lossless (unit/txn/energy included)
+        serialized = event.model_dump_json()  # kept with any quarantine row, so replay is lossless (unit/txn/energy included)
     except ValueError:
         # pydantic-core's serializer bails on pathological payloads (e.g. nesting ~300-7000 deep) AFTER the
         # parser accepted them: still ack + quarantine per doc §4 — the vendor's retries can never fix this body
         return _quarantine(
-            conn, event.event_id, event.node_id, event.ts, event.kind, event.kw, event.payload, None)
+            conn, event.event_id, event.node_id, event.ts, event.kind, event.kw, event.payload, raw_text)
+    raw = raw_text if raw_text is not None else serialized
     if not conn.execute("SELECT 1 FROM nodes WHERE node_id = ?", (event.node_id,)).fetchone():
         # doc §4: an unverifiable addressee is acked + kept, never errored — 404 makes the sender retry, then the event vanishes
         r = _quarantine(conn, event.event_id, event.node_id, event.ts, event.kind, event.kw, event.payload, raw)
@@ -247,7 +252,7 @@ def _ingest(conn: sqlite3.Connection, event: EventIn) -> dict:
     # Same key + same content = retry; same key + different content = corrected/buggy start -> quarantine, never silent.
     # shortcut: key lacks connectorId/idTag (no 1.6 fields); a same-second txn-less collision surfaces as conflicting_duplicate
     if kind == "start" and not conn.execute(
-            "SELECT 1 FROM events WHERE event_id = ?", (event.event_id,)).fetchone():
+            "SELECT 1 FROM events WHERE node_id = ? AND event_id = ?", (event.node_id, event.event_id)).fetchone():
         prior = conn.execute(
             "SELECT * FROM events WHERE node_id = ? AND kind = 'start' AND ts = ? AND txn IS ? LIMIT 1",
             (event.node_id, ts, event.txn)).fetchone()
@@ -260,7 +265,7 @@ def _ingest(conn: sqlite3.Connection, event: EventIn) -> dict:
     insert_sql = """
         INSERT INTO events (event_id, node_id, ts, kind, kw, payload, received_at, txn, seq, offline, energy_wh)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(event_id) DO NOTHING
+        ON CONFLICT(node_id, event_id) DO NOTHING
         """
     try:
         cur = conn.execute(
@@ -285,7 +290,8 @@ def _ingest(conn: sqlite3.Connection, event: EventIn) -> dict:
             return {"ok": True, "conflicting_duplicate": True, "stored": prior}
         return {"ok": True, "duplicate": True, "stored": prior}
     if cur.rowcount == 0:  # duplicate: same id + different payload = vendor bug, quarantine it
-        stored = dict(conn.execute("SELECT * FROM events WHERE event_id = ?", (event.event_id,)).fetchone())
+        stored = dict(conn.execute("SELECT * FROM events WHERE node_id = ? AND event_id = ?",
+                                   (event.node_id, event.event_id)).fetchone())
         # compare canonical ts/payload so identical retries match (dedup key must survive retry);
         # unit-normalized kw/energy_wh so a "W"/"Wh" retry matches its normalized row
         if (stored["node_id"], stored["ts"], stored["kind"], stored["kw"], _payload_key(stored["payload"]),
@@ -296,7 +302,8 @@ def _ingest(conn: sqlite3.Connection, event: EventIn) -> dict:
             return {"ok": True, "conflicting_duplicate": True, "stored": stored}
         return {"ok": True, "duplicate": True, "stored": stored}
     return {"ok": True, "duplicate": False, "stored": dict(conn.execute(
-        "SELECT * FROM events WHERE event_id = ?", (event.event_id,)).fetchone())}
+        "SELECT * FROM events WHERE node_id = ? AND event_id = ?",
+        (event.node_id, event.event_id)).fetchone())}
 
 
 def _payload_key(p: Any) -> Any:
@@ -363,7 +370,7 @@ def replay_quarantine() -> dict:
             except ValueError:
                 continue  # unattributable/malformed body: nothing re-ingestible
             if conn.execute("SELECT 1 FROM nodes WHERE node_id = ?", (event.node_id,)).fetchone():
-                replayed += _ingest(conn, event).get("duplicate") is False  # count only rows that actually landed in events
+                replayed += _ingest(conn, event, r["raw"]).get("duplicate") is False  # count only rows that actually landed in events
         return {"replayed": replayed}
     finally:
         conn.close()
@@ -407,7 +414,7 @@ async def quarantine_malformed(request: Request, exc: RequestValidationError) ->
         return JSONResponse(status_code=401, content={"detail": "invalid or missing event signature"})
     try:  # missing/wrong content-type: FastAPI never parsed a valid JSON event (doc §5: sent-once vendors never resend)
         with db.connect() as conn:  # type: sqlite3.Connection
-            return JSONResponse(_ingest(conn, EventIn.model_validate_json(raw)))
+            return JSONResponse(_ingest(conn, EventIn.model_validate_json(raw), raw.decode("utf-8", "replace")))
     except ValueError:  # not an event: quarantine it below
         pass
     except sqlite3.Error as why:
@@ -474,6 +481,10 @@ def sessions() -> list[dict]:
                 FROM events WHERE txn IS NOT NULL AND txn != ''
                   AND kind IN ('start', 'meter', 'stop')
                 GROUP BY txn, node_id
+                -- an orphan stop (no start/meter under its txn) forms no window: per the CSMS contract an
+                -- orphan stop is a reconcile record, never an attach target that captures the node's
+                -- offline prefix and bills it under a stranger txn
+                HAVING SUM(kind != 'stop') > 0
             ),
             -- sessions that announced their own txn'd start already carry meterStart: feeding them a
             -- foreign txn-less queue (an aborted offline session, doc §4 "may discard") can only corrupt
@@ -535,23 +546,30 @@ def sessions() -> list[dict]:
                 UNION ALL  -- txn-less events that attached to nothing: one synthetic row per node (txn ''), never invisible
                 SELECT '', node_id, MIN(ts), MAX(ts), MAX(received_at), COUNT(*),
                        SUM(kind = 'start'), SUM(kind = 'stop'),
-                       MAX(CASE WHEN kind = 'start' THEN energy_wh END), MIN(energy_wh), MAX(energy_wh)
+                       MAX(CASE WHEN kind = 'start' AND energy_wh >= 0 THEN energy_wh END),
+                       MIN(CASE WHEN energy_wh >= 0 THEN energy_wh END),
+                       MAX(CASE WHEN energy_wh >= 0 THEN energy_wh END)
                 FROM merged WHERE txn IS NULL GROUP BY node_id
             ),
+            -- mirrors of the txn'd branch above; the guards keep both branches symmetric so a re-enabled
+            -- synthetic energy can never anchor on a negative register
+            -- shortcut: the synthetic row stays an operator data-quality signal, never billable energy —
+            -- its registers span unrelated discarded streams (energy_kwh is forced NULL below)
             -- a register reading lower than the one before it = the meter reset mid-session (reboot); doc §6 says flag it
             reg AS (
                 SELECT txn, node_id, energy_wh < LAG(energy_wh) OVER (
                     PARTITION BY txn, node_id ORDER BY ts, seq, received_at) AS reset
                 FROM merged WHERE txn IS NOT NULL AND energy_wh IS NOT NULL
             )
-            SELECT t.txn, t.node_id, t.first_ts, t.last_ts, t.n_events, t.n_starts,
+            SELECT t.txn, t.node_id, t.first_ts, t.last_ts, t.last_rx, t.n_events, t.n_starts,
                    -- staleness is "no traffic within the window" = server receive time; a skewed vendor clock
                    -- must not make a live session look stale (billing times stay vendor ts)
                    CASE WHEN t.stops > 0 THEN 'closed'
                             WHEN t.last_rx < ? THEN 'stale'
                             ELSE 'open' END AS status,
-                   -- shortcut: n_starts > 1 = a reused txn (two starts share one meterStart); energy is then unknowable
-                   CASE WHEN t.n_starts > 1 THEN NULL ELSE
+                   -- shortcut: n_starts > 1 = a reused txn (two starts share one meterStart); energy is then unknowable.
+                   -- The synthetic row is reconciler input only: its registers span unrelated discarded streams, so kWh stays NULL
+                   CASE WHEN t.n_starts > 1 OR t.txn = '' THEN NULL ELSE
                        (t.wh_max - COALESCE(t.wh_start, t.wh_min)) / 1000.0 END AS energy_kwh,
                    -- energy = max(register) - meterStart, never summed samples; no meterStart sample -> register min fallback
                    -- shortcut: gaps ignore a missing tail/head around [MIN,MAX] of observed seqs — range-based, vendor may not start seqNo at 0
@@ -580,7 +598,11 @@ def sessions() -> list[dict]:
         for r in rows:
             d = dict(r)
             if d["energy_kwh"] is not None and d["first_ts"] and d["last_ts"]:
-                hours = (datetime.fromisoformat(d["last_ts"]) - datetime.fromisoformat(d["first_ts"])).total_seconds() / 3600
+                # the bound's end is clamped to the server's own receive time: a register stamped years ahead
+                # must not stretch the wallclock span (the vendor clock cannot prove anything it was not seen
+                # sending); past-ts offline queuing keeps its vendor span — min() only trims the future side
+                end_ts = min(datetime.fromisoformat(d["last_ts"]), datetime.fromisoformat(d["last_rx"]))
+                hours = (end_ts - datetime.fromisoformat(d["first_ts"])).total_seconds() / 3600
                 # shortcut: 1000 kW flat-rate bound + 0.1 h floor for sub-minute sessions; upgrade to per-site
                 # charger nameplate kW when real config lands
                 if d["energy_kwh"] > max(hours, 0.1) * 1000:
